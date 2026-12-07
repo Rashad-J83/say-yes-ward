@@ -20,11 +20,14 @@
   --accent-ink: #ffffff;
   --line: #ecc9ce;
   --chip: #fbeef0;
+  --matrix-bg: #000000;
+  --matrix-fg: #33ff77;
   --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
   --body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { min-height: 100%; }
 body {
   background: var(--ground);
@@ -131,6 +134,29 @@ a.btn { display: block; text-align: center; text-decoration: none; }
 .secondary { background: var(--chip); color: var(--ink); }
 .note { font-size: 13px; }
 .hint { font-size: 13px; min-height: 1.5em; }
+.resched {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.resched s { color: var(--muted); text-decoration-color: var(--accent); text-decoration-thickness: 3px; }
+.resched strong { font-family: var(--display); font-size: 28px; color: var(--accent); transform: rotate(-4deg); display: inline-block; }
+.matrix {
+  position: fixed; inset: 0; z-index: 10;
+  background: var(--matrix-bg); color: var(--matrix-fg);
+  display: grid; place-items: center;
+  padding: 0 16px; padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+  transition: opacity .6s;
+}
+.matrix canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.matrix .term {
+  position: relative; width: 100%; max-width: 460px;
+  background: rgba(0, 0, 0, .82); border: 1px solid var(--matrix-fg); border-radius: 8px;
+  padding: 18px 20px; font: 15px/1.6 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  text-shadow: 0 0 6px var(--matrix-fg); white-space: pre-wrap; min-height: 9.5em;
+}
+.matrix .bar { height: 10px; border: 1px solid var(--matrix-fg); margin-top: 12px; }
+.matrix .bar i { display: block; height: 100%; width: 0; background: var(--matrix-fg); }
+.matrix.fade { opacity: 0; }
 @keyframes pop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
 .body > * { animation: pop .35s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .body > *, .btn, .opt { animation: none; transition: none; } }
@@ -141,6 +167,7 @@ a.btn { display: block; text-align: center; text-decoration: none; }
   <div class="stub"><span id="stubText">Admit two</span><div class="steps" id="steps"><i></i><i></i><i></i><i></i></div></div>
   <section class="body" id="app"></section>
 </main>
+<div class="matrix" id="matrix" hidden><canvas id="rain"></canvas><div class="term"><div id="termText"></div><div class="bar"><i id="termBar"></i></div></div></div>
 
 <script>
 /* ============ EDIT THESE ============ */
@@ -155,13 +182,14 @@ const CONFIG = {
     { ico: "🏎️", name: "Go karts at Andretti",  note: "Try to keep up",  where: "Andretti Indoor Karting & Games, 6263 N 99th Ave, Glendale, AZ" }
   ],
   // Local times, 24h clock: "YYYY-MM-DDTHH:MM"
-  slots: ["2026-10-16T14:00", "2026-10-16T19:00", "2026-10-17T14:00", "2026-10-17T19:00", "2026-10-18T14:00", "2026-10-18T19:00"]
+  oldDates: "Oct 16, 17 or 18",      // shown crossed out above the new date
+  slots: ["2026-12-12T14:00", "2026-12-12T19:00"]
 };
 /* ==================================== */
 
 const app = document.getElementById("app");
-const state = { step: 0, activity: null, slot: null };
-const NO_LINES = ["No", "Are you sure?", "Really sure?", "Think again", "Nope, try the other one", "Wrong button"];
+const state = { step: 0, activity: null, slot: null, saidNo: false };
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 function parse(s) { const [d, t] = s.split("T"); const [y, m, dd] = d.split("-").map(Number); const [h, mi] = t.split(":").map(Number); return new Date(y, m - 1, dd, h, mi); }
@@ -179,29 +207,67 @@ function setStep(n, stub) {
 
 function renderAsk() {
   setStep(0, "Admit two");
-  let tries = 0;
-  app.innerHTML = `
+  app.innerHTML = state.saidNo ? `
+    <h1>Let's try that again. Will you go on a <em>date</em> with me?</h1>
+    <p>The other button has been removed for your safety.</p>
+    <div class="ask-zone"><button class="btn yes" id="yes" style="transform:scale(1.3);transform-origin:left center">Yes!</button></div>` : `
     <h1>Hey ${esc(CONFIG.herName)}, will you go on a <em>date</em> with me?</h1>
     <p>Only one right answer here. No pressure.</p>
-    <div class="ask-zone" id="zone">
+    <div class="ask-zone">
       <button class="btn yes" id="yes">Yes!</button>
       <button class="btn no" id="no" style="left:130px;top:0">No</button>
     </div>`;
-  const zone = document.getElementById("zone"), no = document.getElementById("no"), yes = document.getElementById("yes");
-  const dodge = e => {
-    e.preventDefault();
-    tries++;
-    no.textContent = NO_LINES[Math.min(tries, NO_LINES.length - 1)];
-    const maxX = zone.clientWidth - no.offsetWidth, maxY = zone.clientHeight - no.offsetHeight;
-    no.style.left = Math.max(0, Math.random() * maxX) + "px";
-    no.style.top = Math.max(0, Math.random() * maxY) + "px";
-    yes.style.transform = `scale(${Math.min(1 + tries * 0.08, 1.5)})`;
-    yes.style.transformOrigin = "left center";
-  };
-  no.addEventListener("pointerenter", dodge);
-  no.addEventListener("click", dodge);
-  no.addEventListener("focus", dodge);
-  yes.addEventListener("click", renderActivity);
+  document.getElementById("yes").addEventListener("click", renderActivity);
+  const no = document.getElementById("no");
+  if (no) no.addEventListener("click", hackRashad);
+}
+
+function hackRashad() {
+  state.saidNo = true;
+  const box = document.getElementById("matrix"), text = document.getElementById("termText"), bar = document.getElementById("termBar");
+  const canvas = document.getElementById("rain"), ctx = canvas.getContext("2d");
+  box.classList.remove("fade");
+  box.hidden = false;
+  text.textContent = "";
+  bar.style.width = "0";
+
+  // falling code
+  const size = 16, glyphs = "アカサタナハマヤラワ0123456789ABCDEF<>/{}=;$#";
+  canvas.width = innerWidth; canvas.height = innerHeight;
+  const drops = Array(Math.ceil(canvas.width / size)).fill(0).map(() => Math.random() * -40);
+  const fg = getComputedStyle(document.documentElement).getPropertyValue("--matrix-fg").trim();
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const rain = reduceMotion ? null : setInterval(() => {
+    ctx.fillStyle = "rgba(0, 0, 0, .08)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = fg; ctx.font = size + "px monospace";
+    drops.forEach((y, i) => {
+      ctx.fillText(glyphs[Math.random() * glyphs.length | 0], i * size, y * size);
+      drops[i] = y * size > canvas.height && Math.random() > .97 ? 0 : y + 1;
+    });
+  }, 45);
+
+  // terminal lines
+  const lines = [
+    "> Connecting to Rashad's phone...",
+    "> Bypassing feelings firewall...",
+    `> Letting ${CONFIG.myName} know you hate him...`,
+    "> ERROR: Rashad refuses to accept this.",
+    "> Restoring the YES button..."
+  ];
+  let li = 0, ci = 0;
+  const type = setInterval(() => {
+    if (li >= lines.length) return;
+    text.textContent += lines[li][ci++] || "";
+    if (ci > lines[li].length) { text.textContent += "\n"; li++; ci = 0; }
+    bar.style.width = Math.min(100, ((li + ci / 40) / lines.length) * 100) + "%";
+    if (li >= lines.length) {
+      clearInterval(type);
+      setTimeout(() => {
+        box.classList.add("fade");
+        setTimeout(() => { clearInterval(rain); box.hidden = true; renderAsk(); }, 600);
+      }, 1400);
+    }
+  }, reduceMotion ? 10 : 35);
 }
 
 function renderActivity() {
@@ -220,6 +286,7 @@ function renderDate() {
   setStep(2, "Step 3 · Pick a time");
   app.innerHTML = `
     <h2>${esc(state.activity.name)} it is. <em>When works?</em></h2>
+    <p class="resched"><s>${esc(CONFIG.oldDates)}</s> <strong>12/12</strong></p>
     <div class="list">${CONFIG.slots.map((s, i) => { const d = parse(s); if (d.getHours() < (state.activity.opensAt || 0)) return ""; return `
       <button class="opt slot" data-i="${i}">
         <span class="cal"><span>${d.toLocaleDateString(undefined, { month: "short" }).toUpperCase()}</span><strong>${d.getDate()}</strong></span>
