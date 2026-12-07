@@ -209,7 +209,7 @@ function renderAsk() {
   setStep(0, "Admit two");
   app.innerHTML = state.saidNo ? `
     <h1>Let's try that again. Will you go on a <em>date</em> with me?</h1>
-    <p>The other button has been removed for your safety.</p>
+    <p>The No button has left the chat.</p>
     <div class="ask-zone"><button class="btn yes" id="yes" style="transform:scale(1.3);transform-origin:left center">Yes!</button></div>` : `
     <h1>Hey ${esc(CONFIG.herName)}, will you go on a <em>date</em> with me?</h1>
     <p>Only one right answer here. No pressure.</p>
